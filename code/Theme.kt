@@ -192,9 +192,9 @@ fun BytePanel(modifier: Modifier = Modifier, kind: String = "card", onClick: (()
     }
 }
 @Composable
-fun Pill(text: String) {
+fun Pill(text: String, tint: Color? = null) {
     val dark = MaterialTheme.colorScheme.background == midnight
-    Surface(shape = RoundedCornerShape(9.dp), color = if (dark) Color(0xFF41617E) else Color(0xFFE8EFFA),
+    Surface(shape = RoundedCornerShape(9.dp), color = tint?.copy(alpha = 0.25f) ?: if (dark) Color(0xFF41617E) else Color(0xFFE8EFFA),
         contentColor = if (dark) blush else navy) {
         Text(text, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
     }
