@@ -247,7 +247,7 @@ private fun MainNavigation(state: ByteState, model: ByteViewModel, theme: String
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     NavHost(nav, startDestination = "home", modifier = Modifier.weight(1f)) {
                         composable("home") {
-                            Home(state, entryName, { tab("explore") }, { tab("applications") }, ::open, anchor("track")) { nav.navigate("opportunity/${android.net.Uri.encode(it)}") }
+                            Home(state, entryName, { tab("applications") }, ::open, anchor("track"))
                         }
                         composable("explore") { Explore(state, model::retryOpportunities) { nav.navigate("opportunity/${android.net.Uri.encode(it)}") } }
                         composable("applications") { Applications(state, { tab("home") }, ::add, ::open, model::retry, anchor("add"), anchor("search"), anchor("filters")) }
