@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -151,15 +152,15 @@ fun AuthForm(signup: Boolean, busy: Boolean, name: String, changeName: (String) 
 }
 
 @Composable
-fun Home(state: ByteState, entryName: String, explore: () -> Unit, tracking: () -> Unit,
-         open: (String) -> Unit, trackAnchor: Modifier = Modifier, opportunity: (String) -> Unit) = Page {
+fun Home(state: ByteState, entryName: String, tracking: () -> Unit,
+         open: (String) -> Unit, trackAnchor: Modifier = Modifier) = Page {
     val name = state.profile.name.ifBlank { if (state.user == null) entryName.ifBlank { "Friend" } else "Friend" }
     val today = LocalDate.now()
-    val upcoming = state.entries.filter {
+    val saved = if (state.user != null) state.entries.filter { it.status == "Saved" } else emptyList()
+    val upcoming = saved.filter {
         val deadline = date(it.deadline)
         deadline != null && deadline >= today && deadline < today.plusDays(8) && it.status == "Saved"
     }.minByOrNull { it.deadline }
-    val featured = catalog.firstOrNull { it.featured }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -198,24 +199,21 @@ fun Home(state: ByteState, entryName: String, explore: () -> Unit, tracking: () 
         }
         SupportingText(if (milestone) "You reached Level $level. Earn 100 XP to reach the next level."
             else "+20 XP for tracking an application · +10 XP for an eligible status update")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ByteButton(explore, Modifier.weight(1f), variant = "soft") { Text("⌕ Hunt more") }
-            ByteButton(tracking, Modifier.weight(1f).then(trackAnchor)) { Text("▤ Track more") }
-        }
+        ByteButton(tracking, Modifier.fillMaxWidth().then(trackAnchor)) { Text("Track more") }
     }
     BytePanel(kind = "deadline", onClick = upcoming?.let { { open(it.id) } }) {
         Feature("LAST CHANCE", R.drawable.byte_alert)
-        SectionTitle(upcoming?.positionTitle ?: "Your next step starts here.")
-        SupportingText(upcoming?.let { "${it.companyName} · Due ${it.deadline}" }
-            ?: "Save an opportunity to see its upcoming deadline here.")
-    }
-    BytePanel(kind = "gem", onClick = featured?.let { { opportunity(it.id) } }) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Feature("GEM", R.drawable.byte_gem)
-            if (featured != null) Text("›", fontSize = 24.sp)
+        when {
+            upcoming != null -> {
+                SectionTitle(upcoming.positionTitle)
+                SupportingText("${upcoming.companyName} · Due ${upcoming.deadline}")
+            }
+            saved.isNotEmpty() -> SectionTitle("No upcoming deadline in this week")
+            else -> {
+                SectionTitle("Nothing saved yet")
+                SupportingText("Save an opportunity to see its upcoming deadline here.")
+            }
         }
-        SectionTitle(featured?.title ?: "No opportunity yet")
-        if (featured != null) SupportingText(featured.company)
     }
 }
 
@@ -229,8 +227,20 @@ private fun Feature(label: String, art: Int) {
 }
 
 @Composable
-fun Explore(open: (String) -> Unit) {
-    if (catalog.isEmpty()) {
+fun Explore(state: ByteState, retry: () -> Unit, open: (String) -> Unit) {
+    if (state.opportunities.isEmpty() && state.opportunitiesLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    if (state.opportunities.isEmpty() && state.opportunitiesError != null) {
+        Page {
+            Heading("Hunt opportunities")
+            Text(state.opportunitiesError)
+            ByteButton(retry) { Text("Try again") }
+        }
+        return
+    }
+    if (state.opportunities.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -248,7 +258,11 @@ fun Explore(open: (String) -> Unit) {
         Heading("Hunt opportunities ⌕")
         SearchField("Search company or role", query, { query = it })
         Choice("Type", type, listOf("All") + types) { type = it }
-        val results = catalog.filter {
+        state.opportunitiesError?.let {
+            SupportingText(it)
+            ByteButton(retry) { Text("Try again") }
+        }
+        val results = state.opportunities.filter {
             (type == "All" || it.type == type) && "${it.company} ${it.title}".contains(query.trim(), true)
         }
         if (results.isEmpty()) Text("No opportunities match your search.")
@@ -263,7 +277,7 @@ fun Explore(open: (String) -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Pill(item.type)
-                Pill("Deadline ${item.deadline}")
+                if (item.deadline.isNotBlank()) Pill("Deadline ${item.deadline}")
             }
         }
     }
@@ -271,6 +285,8 @@ fun Explore(open: (String) -> Unit) {
 
 @Composable
 fun OpportunityDetails(item: Opportunity, tracked: Boolean, busy: Boolean, track: () -> Unit) = Page {
+    val uriHandler = LocalUriHandler.current
+    var linkFailed by remember { mutableStateOf(false) }
     BytePanel(kind = "hero") {
         if (item.featured) Feature("GEM", R.drawable.byte_gem)
         Heading(item.company)
@@ -279,8 +295,26 @@ fun OpportunityDetails(item: Opportunity, tracked: Boolean, busy: Boolean, track
     }
     Tile {
         Eyebrow("OPPORTUNITY")
-        Text("Deadline  ${item.deadline}")
-        Text(item.description)
+        item.registrationStart?.let { Text("Registration start in $it") }
+        if (item.deadline.isNotBlank()) Text("Registration end in ${item.deadline}")
+        if (item.description.isNotBlank()) {
+            Text(item.description, style = MaterialTheme.typography.bodySmall)
+        }
+        if (item.url.isNotBlank()) TextButton({
+            linkFailed = runCatching { uriHandler.openUri(item.url) }.isFailure
+        }) {
+            val linkColor = if (MaterialTheme.colorScheme.background == Color(0xFF0E1F2F)) {
+                Color(0xFF7DD3FC)
+            } else {
+                Color(0xFF036D9A)
+            }
+            Text(
+                "for registration and further information",
+                color = linkColor,
+                textDecoration = TextDecoration.Underline,
+            )
+        }
+        if (linkFailed) SupportingText("No app could open this link.")
     }
     ByteButton(track, Modifier.fillMaxWidth(), enabled = !busy && !tracked) {
         Text(if (tracked) "Already tracking" else "Track opportunity")
@@ -409,7 +443,7 @@ fun Applications(state: ByteState, home: () -> Unit, add: () -> Unit, open: (Str
     for (item in results) Tile({ open(item.id) }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             SectionTitle(item.companyName)
-            Pill(item.status)
+            Pill(item.status, applicationStatusColor(item.status))
         }
         SupportingText(item.positionTitle)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -504,8 +538,7 @@ fun AboutByte() = Page {
     }
     Tile {
         SectionTitle("Our Story")
-        // Write your story here.
-        Text("")
+        Text("Byte began as a course project then grew to become a solution for us, an app that would make the next journey easier , we built it based on our observations and actual need . It’s not flawless but it’s a good start,and we thank dr.norah for always mentoring and encouraging us.")
     }
 }
 
@@ -527,7 +560,7 @@ fun Favorites(state: ByteState, open: (String) -> Unit) = Page {
     for (item in favorites) Tile({ open(item.id) }) {
         SectionTitle(item.companyName)
         SupportingText(item.positionTitle)
-        Pill(item.status)
+        Pill(item.status, applicationStatusColor(item.status))
     }
 }
 @Composable
@@ -622,15 +655,22 @@ fun TourCat() {
     Mascot(Modifier, 58, 62, 1f, waveOnEnter = true)
 }
 
+private fun applicationStatusColor(status: String): Color = when (status) {
+    "Saved" -> Color(0xFFC18DB4)
+    "Accepted" -> Color(0xFF75B79B)
+    "Rejected" -> Color(0xFFE49A9F)
+    else -> Color(0xFF87A7D0)
+}
+
 @Composable
 private fun ApplicationStatistics(entries: List<Application>) = Tile {
     val total = entries.size
     val byStatus = entries.groupingBy { it.status }.eachCount()
     val groups = listOf(
-        Triple("Saved", byStatus["Saved"] ?: 0, Color(0xFFC18DB4)),
-        Triple("Active", (byStatus["Applied"] ?: 0) + (byStatus["Interview"] ?: 0), Color(0xFF87A7D0)),
-        Triple("Accepted", byStatus["Accepted"] ?: 0, Color(0xFF75B79B)),
-        Triple("Rejected", byStatus["Rejected"] ?: 0, Color(0xFFE49A9F)),
+        Triple("Saved", byStatus["Saved"] ?: 0, applicationStatusColor("Saved")),
+        Triple("Active", (byStatus["Applied"] ?: 0) + (byStatus["Interview"] ?: 0), applicationStatusColor("Active")),
+        Triple("Accepted", byStatus["Accepted"] ?: 0, applicationStatusColor("Accepted")),
+        Triple("Rejected", byStatus["Rejected"] ?: 0, applicationStatusColor("Rejected")),
     )
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
     SectionTitle("Application statistics")
