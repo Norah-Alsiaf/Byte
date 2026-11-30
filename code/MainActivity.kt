@@ -81,7 +81,7 @@ fun ByteApp(model: ByteViewModel) {
         true
     } else {
         !tourPrefs.getBoolean(tourKey, false) &&
-            (state.user?.uid == newSignup || tourPrefs.getBoolean("pending:$tourKey", false))
+                (state.user?.uid == newSignup || tourPrefs.getBoolean("pending:$tourKey", false))
     }
     val theme = if (state.user != null) state.profile.theme else guestTheme
     val signedIn = state.user != null
@@ -130,23 +130,25 @@ fun ByteApp(model: ByteViewModel) {
                 model.clearError()
             }
             Scaffold(snackbarHost = { SnackbarHost(snack) }) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding)) {
-                    if (entry in listOf("login", "signup")) TextButton({
-                        entry = "welcome"
-                        model.clearError()
-                    }, enabled = !state.busy) { Text("‹ Back") }
-                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    when (entry) {
-                        "intro1" -> Onboarding(false, { entry = "intro2" }, { entry = "welcome" })
-                        "intro2" -> Onboarding(true, { entry = "welcome" }, { entry = "welcome" })
-                        "signup", "login" -> AuthForm(entry == "signup", state.busy, entryName, { entryName = it },
-                            { entry = if (entry == "signup") "login" else "signup" }, { guest = true }) { email, password ->
-                            model.authenticate(email, password, entry == "signup", entryName) { uid ->
-                                tourPrefs.edit().putBoolean("pending:account:$uid", true).apply()
-                                newSignup = uid
+                Box(Modifier.fillMaxSize().padding(padding).then(if (usesTabletLayout()) Modifier.consumeWindowInsets(padding) else Modifier), contentAlignment = Alignment.TopCenter) {
+                    Column(Modifier.then(if (usesTabletLayout()) Modifier.widthIn(max = 1000.dp) else Modifier).fillMaxSize()) {
+                        if (entry in listOf("login", "signup")) TextButton({
+                            entry = "welcome"
+                            model.clearError()
+                        }, enabled = !state.busy) { Text("‹ Back") }
+                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        when (entry) {
+                            "intro1" -> Onboarding(false, { entry = "intro2" }, { entry = "welcome" })
+                            "intro2" -> Onboarding(true, { entry = "welcome" }, { entry = "welcome" })
+                            "signup", "login" -> AuthForm(entry == "signup", state.busy, entryName, { entryName = it },
+                                { entry = if (entry == "signup") "login" else "signup" }, { guest = true }) { email, password ->
+                                model.authenticate(email, password, entry == "signup", entryName) { uid ->
+                                    tourPrefs.edit().putBoolean("pending:account:$uid", true).apply()
+                                    newSignup = uid
+                                }
                             }
+                            else -> Welcome(entryName, { entryName = it }, { entry = "signup" }, { entry = "login" }, { guest = true })
                         }
-                        else -> Welcome(entryName, { entryName = it }, { entry = "signup" }, { entry = "login" }, { guest = true })
                     }
                 }
             }
@@ -217,21 +219,22 @@ private fun MainNavigation(state: ByteState, model: ByteViewModel, theme: String
                     }
                 },
                 bottomBar = {
+                    val tablet = usesTabletLayout()
                     val dark = MaterialTheme.colorScheme.background == Color(0xFF0E1F2F)
                     Surface(color = Color(if (dark) 0xFF172C43 else 0xFFFFF7FC)) {
-                        Column {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             HorizontalDivider(color = Color(if (dark) 0xFF4A6077 else 0xFFDECDDD))
-                            Row(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = 62.dp).padding(horizontal = 4.dp),
+                            Row(Modifier.navigationBarsPadding().then(if (tablet) Modifier.widthIn(max = 980.dp) else Modifier).fillMaxWidth().heightIn(min = if (tablet) 78.dp else 62.dp).padding(horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 for (destination in tabs) {
                                     val selected = route == destination.route
                                     val color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                                        val background = if (selected) Color(if (dark) 0xFF3A5277 else 0xFF27425D) else Color.Transparent
+                                    val background = if (selected) Color(if (dark) 0xFF3A5277 else 0xFF27425D) else Color.Transparent
                                     Column(Modifier.weight(1f).padding(horizontal = 3.dp).clip(RoundedCornerShape(12.dp))
-                                            .background(background).selectable(selected, role = Role.Tab, onClick = { tab(destination.route) })
+                                        .background(background).selectable(selected, role = Role.Tab, onClick = { tab(destination.route) })
                                         .padding(vertical = 5.dp).then(anchor(destination.route)), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        if (destination.route == "profile") PersonIcon(color, Modifier.size(22.dp))
-                                            else Text(destination.icon, fontSize = 21.sp, color = color)
+                                        if (destination.route == "profile") PersonIcon(color, Modifier.size(if (tablet) 26.dp else 22.dp))
+                                        else Text(destination.icon, fontSize = if (tablet) 26.sp else 21.sp, color = color)
                                         Text(destination.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 2,
                                             textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                     }
@@ -242,7 +245,7 @@ private fun MainNavigation(state: ByteState, model: ByteViewModel, theme: String
                 },
                 snackbarHost = { SnackbarHost(snack) },
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding)) {
+                Column(Modifier.fillMaxSize().padding(padding).then(if (usesTabletLayout()) Modifier.consumeWindowInsets(padding) else Modifier)) {
                     if (route != null && tabs.none { it.route == route }) TextButton({ nav.popBackStack() }, enabled = !state.busy, modifier = Modifier.padding(start = 14.dp)) { Text("← Back") }
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     NavHost(nav, startDestination = "home", modifier = Modifier.weight(1f)) {
@@ -250,7 +253,24 @@ private fun MainNavigation(state: ByteState, model: ByteViewModel, theme: String
                             Home(state, entryName, { tab("applications") }, ::open, anchor("track"))
                         }
                         composable("explore") { Explore(state, model::retryOpportunities) { nav.navigate("opportunity/${android.net.Uri.encode(it)}") } }
-                        composable("applications") { Applications(state, { tab("home") }, ::add, ::open, model::retry, anchor("add"), anchor("search"), anchor("filters")) }
+                        composable("applications") {
+                            Applications(
+                                state = state,
+                                home = { tab("home") },
+                                add = ::add,
+                                open = ::open,
+                                retry = model::retry,
+                                edit = { nav.navigate("edit/${it.id}") },
+                                favorite = model::favorite,
+                                changeStatus = { item, status ->
+                                    if (status != item.status) model.changeStatus(item, status)
+                                },
+                                delete = { item, done -> model.delete(item.id, done) },
+                                addAnchor = anchor("add"),
+                                searchAnchor = anchor("search"),
+                                filterAnchor = anchor("filters"),
+                            )
+                        }
                         composable("about") { AboutByte() }
                         composable("privacy") { PrivacyPolicy() }
                         composable("favorites") {
@@ -374,4 +394,3 @@ private fun TourOverlay(step: TourStep, index: Int, target: Rect?, guest: Boolea
             }
         }
     }
-}
