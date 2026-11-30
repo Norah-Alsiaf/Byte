@@ -24,6 +24,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -56,7 +58,11 @@ private val Night = darkColorScheme(
 
 @Composable
 fun ByteTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (darkTheme) Night else Day, typography = byteTypography, content = content)
+    MaterialTheme(
+        colorScheme = if (darkTheme) Night else Day,
+        typography = if (usesTabletLayout()) tabletTypography else byteTypography,
+        content = content,
+    )
 }
 
 private val defaultTypography = Typography()
@@ -80,14 +86,75 @@ private val byteTypography = defaultTypography.run {
     )
 }
 
+private val tabletTypography = byteTypography.run {
+    copy(
+        headlineMedium = headlineMedium.copy(fontSize = 34.sp, lineHeight = 42.sp),
+        titleMedium = titleMedium.copy(fontSize = 22.sp, lineHeight = 30.sp),
+        bodyLarge = bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp),
+        bodyMedium = bodyMedium.copy(fontSize = 17.sp, lineHeight = 25.sp),
+        bodySmall = bodySmall.copy(fontSize = 15.sp, lineHeight = 22.sp),
+        labelLarge = labelLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
+        labelSmall = labelSmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+    )
+}
+
 @Composable
-fun Page(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+internal fun usesTabletLayout(): Boolean {
+    val window = LocalConfiguration.current
+    return window.smallestScreenWidthDp >= 600 && window.screenWidthDp >= 720
+}
+
+@Composable
+internal fun WideColumns(
+    first: @Composable ColumnScope.() -> Unit,
+    second: @Composable ColumnScope.() -> Unit,
+    sideBySide: Boolean = usesTabletLayout(),
+) {
+    if (sideBySide) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp), content = first)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp), content = second)
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            first()
+            second()
+        }
+    }
+}
+
+@Composable
+fun Page(
+    maxWidth: Dp = 880.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val tablet = usesTabletLayout()
+    val scroll = Modifier.verticalScroll(rememberScrollState())
+    Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         Column(
-            Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                .imePadding().padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+            Modifier.widthIn(max = if (tablet) maxWidth else 620.dp).fillMaxWidth()
+                .then(if (tablet) Modifier.imePadding().then(scroll) else scroll.imePadding())
+                .padding(horizontal = if (tablet) 32.dp else 20.dp, vertical = if (tablet) 28.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tablet) 16.dp else 12.dp), content = content,
         )
+    }
+}
+
+@Composable
+internal fun <T> CardRows(items: List<T>, card: @Composable (T) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (usesTabletLayout() && maxWidth >= 560.dp) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (row in items.chunked(columns)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    for (item in row) Box(Modifier.weight(1f)) { card(item) }
+                    if (row.size < columns) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
@@ -166,8 +233,14 @@ fun PixelTagline() {
 }
 
 @Composable
-fun BytePanel(modifier: Modifier = Modifier, kind: String = "card", onClick: (() -> Unit)? = null,
-              content: @Composable ColumnScope.() -> Unit) {
+fun BytePanel(
+    modifier: Modifier = Modifier,
+    kind: String = "card",
+    onClick: (() -> Unit)? = null,
+    contentPadding: Dp = if (kind == "points") 20.dp else 16.dp,
+    contentSpacing: Dp = 8.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val dark = MaterialTheme.colorScheme.background == midnight
     val shape = RoundedCornerShape(if (kind == "points") 24.dp else 19.dp)
     val fill = when (kind) {
@@ -187,16 +260,17 @@ fun BytePanel(modifier: Modifier = Modifier, kind: String = "card", onClick: (()
         if (kind == "deadline") Box(Modifier.align(Alignment.CenterStart).matchParentSize().drawBehind {
             drawRect(rose, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
         })
-        Column(Modifier.padding(if (kind == "points") 20.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(contentSpacing), content = content)
     }
 }
 @Composable
-fun Pill(text: String, tint: Color? = null) {
+fun Pill(text: String, tint: Color? = null, large: Boolean = false) {
     val dark = MaterialTheme.colorScheme.background == midnight
     Surface(shape = RoundedCornerShape(9.dp), color = tint?.copy(alpha = 0.25f) ?: if (dark) Color(0xFF41617E) else Color(0xFFE8EFFA),
         contentColor = if (dark) blush else navy) {
-        Text(text, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        Text(text, Modifier.padding(horizontal = if (large) 14.dp else 9.dp, vertical = if (large) 8.dp else 5.dp),
+            fontSize = if (large) 15.sp else 11.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
